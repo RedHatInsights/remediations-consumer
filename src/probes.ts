@@ -46,8 +46,8 @@ counters.inventory.labels('error_parse', 'unknown').inc(0);
 ['success', 'unknown_host', 'unknown_issue', 'error', 'error_parse'].forEach(value => counters.compliance.labels(value).inc(0));
 ['success', 'unknown_host', 'unknown_issue', 'error', 'error_parse'].forEach(value => counters.patch.labels(value).inc(0));
 ['success', 'unknown_host', 'unknown_issue', 'error', 'error_parse'].forEach(value => counters.vulnerability.labels(value).inc(0));
-['updated', 'not_found', 'error', 'error_parse'].forEach(result =>
-    ['success', 'failure', 'running', 'timeout'].forEach(
+['updated', 'not_found', 'error', 'error_parse', 'unauthorized'].forEach(result =>
+    ['success', 'failure', 'running', 'timeout', 'canceled'].forEach(
         status => counters.dispatcherRun.labels(result, status).inc(0)
     )
 );
@@ -204,4 +204,18 @@ export function dispatcherRunError(run_id: string, status: string, err: Error) {
 export function dispatcherRunErrorParse(message: Message, err: Error, status = 'unknown') {
     log.error({ message: sanitizeMessageForLogging(message), err }, 'error parsing dispatcher run message');
     counters.dispatcherRun.labels('error_parse', status).inc();
+};
+
+export function dispatcherRunUnauthorized(
+    run_id: string,
+    remediations_run_id: string,
+    org_id: string,
+    status: string,
+    reason: 'missing_run' | 'org_mismatch'
+) {
+    log.warn(
+        { run_id, remediations_run_id, org_id, status, reason },
+        'rejecting dispatcher run update due to tenant authorization failure'
+    );
+    counters.dispatcherRun.labels('unauthorized', status).inc();
 };

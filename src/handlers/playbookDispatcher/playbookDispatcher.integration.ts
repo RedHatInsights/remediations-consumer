@@ -10,18 +10,21 @@ import should from 'should';
 let remediationRunId: string;
 let playbookRunId: string;
 
+const TENANT_ORG_ID = '5318290';
+
 const buildMessage = (
     status: string,
     eventType: string = 'update',
     runId: string = playbookRunId,
-    remRunId: string = remediationRunId
+    remRunId: string = remediationRunId,
+    orgId: string = TENANT_ORG_ID
 ) => ({
     topic: 'platform.playbook-dispatcher.runs',
     value: JSON.stringify({
         event_type: eventType,
         payload: {
             id: runId,
-            org_id: '5318290',
+            org_id: orgId,
             service: 'remediations',
             labels: {
                 'playbook-run': remRunId
@@ -39,18 +42,24 @@ const buildMessage = (
         event_type: eventType,
         service: 'remediations',
         status,
-        org_id: '5318290'
+        org_id: orgId
     }
 });
 
 const setupPlaybookRun = async () => {
     remediationRunId = uuidv4();
     playbookRunId = uuidv4();
+    const remediationId = uuidv4();
+
+    await db.get()('remediations').insert({
+        id: remediationId,
+        tenant_org_id: TENANT_ORG_ID
+    });
 
     await db.get()('playbook_runs').insert({
         id: remediationRunId,
         status: 'running',
-        remediation_id: uuidv4(),
+        remediation_id: remediationId,
         created_by: 'tester',
         created_at: new Date(),
         updated_at: new Date()
@@ -197,6 +206,49 @@ describe('playbookDispatcher handler integration tests', function () {
 
         const result = await db.get()('dispatcher_runs')
             .where({ dispatcher_run_id: playbookRunId })
+            .first();
+
+        should(result).be.undefined();
+    });
+
+    test('rejects update when org_id does not match remediation tenant', async () => {
+        await setupUpdateTest();
+
+        const message = buildMessage('success', 'update', playbookRunId, remediationRunId, '9999999');
+        const unauthorized = getSandbox().spy(probes, 'dispatcherRunUnauthorized');
+        const success = getSandbox().spy(probes, 'dispatcherRunSuccess');
+
+        await playbookDispatcher(message);
+
+        unauthorized.calledOnce.should.be.true();
+        unauthorized.calledWithExactly(
+            playbookRunId,
+            remediationRunId,
+            '9999999',
+            'success',
+            'org_mismatch'
+        ).should.be.true();
+        success.called.should.be.false();
+
+        const result = await db.get()('dispatcher_runs')
+            .where({ dispatcher_run_id: playbookRunId })
+            .first();
+
+        result.status.should.equal('running');
+    });
+
+    test('rejects update when playbook run does not exist', async () => {
+        const missingRunId = uuidv4();
+        const message = buildMessage('success', 'update', uuidv4(), missingRunId);
+        const unauthorized = getSandbox().spy(probes, 'dispatcherRunUnauthorized');
+
+        await playbookDispatcher(message);
+
+        unauthorized.calledOnce.should.be.true();
+        unauthorized.args[0][4].should.equal('missing_run');
+
+        const result = await db.get()('dispatcher_runs')
+            .where({ remediations_run_id: missingRunId })
             .first();
 
         should(result).be.undefined();

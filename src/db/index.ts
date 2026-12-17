@@ -1,6 +1,6 @@
 import log from '../util/log';
 import { knex, Knex } from 'knex';
-import { RemediationIssues, RemediationIssueSystems } from '../handlers/models';
+import { PlaybookRun, RemediationIssues, RemediationIssueSystems, Remediations } from '../handlers/models';
 import { validateIssueId } from '../validation/issueId';
 
 const EQ = '=';
@@ -129,6 +129,29 @@ export async function updateIssues (knex: Knex, host_id: string, issues: string[
          AND remediation_issue_systems.system_id = ?`,
         [...issues, prefix, host_id]
     );
+}
+
+/**
+ * Resolves the tenant org for a remediations playbook run.
+ *
+ * Joins playbook_runs to remediations so Kafka handlers can authorize updates
+ * against the message org_id before writing.
+ */
+export async function findPlaybookRunTenantOrgId(
+    knex: Knex,
+    remediations_run_id: string
+): Promise<string | undefined> {
+    const row = await knex(PlaybookRun.TABLE)
+    .join(
+        Remediations.TABLE,
+        `${Remediations.TABLE}.${Remediations.id}`,
+        `${PlaybookRun.TABLE}.${PlaybookRun.remediation_id}`
+    )
+    .where(`${PlaybookRun.TABLE}.${PlaybookRun.id}`, remediations_run_id)
+    .select(`${Remediations.TABLE}.${Remediations.tenant_org_id}`)
+    .first();
+
+    return row?.tenant_org_id;
 }
 
 /**
