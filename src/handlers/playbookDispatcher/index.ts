@@ -9,7 +9,7 @@ const validStatuses = ['success', 'failure', 'running', 'timeout', 'canceled'] a
 
 const schema = Joi.object({
     id: Joi.string().required(),
-    // Always present on platform.playbook-dispatcher.runs, but legacy rows may be "unknown".
+    // Always present on platform.playbook-dispatcher.runs.
     // Accept numbers too — JSON may decode digit-only org ids as numbers.
     org_id: Joi.alternatives().try(Joi.string(), Joi.number()).required(),
     status: Joi.string().valid(...validStatuses).required(),
@@ -40,11 +40,6 @@ function normalizeOrgId(orgId: unknown): string | undefined {
 
 function isBlankOrgId(orgId: string): boolean {
     return orgId.trim().length === 0;
-}
-
-function isLegacyUnknownOrgId(orgId: string): boolean {
-    // Only the exact legacy PD placeholder skips tenant equality.
-    return orgId === 'unknown';
 }
 
 function parseMessage(message: Message): DispatcherRunMessage | undefined {
@@ -120,9 +115,9 @@ export default async function onMessage(message: Message) {
             return;
         }
 
-        // PD always sends org_id; legacy rows may be exact "unknown". Skip equality only for that
-        // placeholder — remediations.tenant_org_id is still required/non-null on the plan.
-        if (!isLegacyUnknownOrgId(org_id) && tenantOrgId !== org_id.trim()) {
+        // Require a real matching tenant. Legacy PD "unknown" values fail this check
+        // because remediations.tenant_org_id is never "unknown".
+        if (tenantOrgId !== org_id.trim()) {
             probes.dispatcherRunUnauthorized(id, remediations_run_id, org_id, status, 'org_mismatch');
             return;
         }

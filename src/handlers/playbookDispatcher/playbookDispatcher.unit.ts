@@ -14,7 +14,7 @@ describe('playbookDispatcher handler unit tests', function () {
     beforeEach(() => {
         sandbox = getSandbox();
         dispatcherRunErrorParse = sandbox.spy(probes, 'dispatcherRunErrorParse');
-        createOrUpdateDispatcherRun = sandbox.stub(db, 'createOrUpdateDispatcherRun').resolves('written');
+        createOrUpdateDispatcherRun = sandbox.stub(db, 'createOrUpdateDispatcherRun').resolves('write_success');
         findPlaybookRunTenantOrgId = sandbox.stub(db, 'findPlaybookRunTenantOrgId').resolves('5318290');
     });
 
@@ -176,7 +176,7 @@ describe('playbookDispatcher handler unit tests', function () {
         dispatcherRunErrorParse.calledOnce.should.be.true();
     });
 
-    test('allows legacy unknown org_id when playbook run exists', async () => {
+    test('rejects legacy unknown org_id via normal tenant mismatch', async () => {
         const runId = uuidv4();
         const status = 'success';
         const unauthorized = sandbox.spy(probes, 'dispatcherRunUnauthorized');
@@ -206,8 +206,15 @@ describe('playbookDispatcher handler unit tests', function () {
         await handler(message);
 
         findPlaybookRunTenantOrgId.calledOnce.should.be.true();
-        unauthorized.called.should.be.false();
-        createOrUpdateDispatcherRun.calledOnce.should.be.true();
+        createOrUpdateDispatcherRun.called.should.be.false();
+        unauthorized.calledOnce.should.be.true();
+        unauthorized.calledWithExactly(
+            runId,
+            '88d0ba73-0015-4e7d-a6d6-4b530cbfb5bc',
+            'unknown',
+            status,
+            'org_mismatch'
+        ).should.be.true();
     });
 
     test('rejects blank org_id instead of skipping tenant check', async () => {

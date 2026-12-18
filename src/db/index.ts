@@ -163,6 +163,9 @@ export async function findPlaybookRunTenantOrgId(
  * If a record already exists for the same remediations_run_id, only status and updated_at
  * are updated. If it exists for a different remediations_run_id, the write is rejected.
  *
+ * Uses INSERT ... ON CONFLICT so concurrent Kafka consumers stay race-safe, with a
+ * WHERE clause so a conflicting row for another remediations run is not overwritten.
+ *
  * This handles both 'create' and 'update' events from playbook-dispatcher Kafka messages
  */
 export async function createOrUpdateDispatcherRun(
@@ -170,37 +173,30 @@ export async function createOrUpdateDispatcherRun(
     dispatcher_run_id: string,
     status: string,
     remediations_run_id: string
-): Promise<'written' | 'run_mismatch'> {
+): Promise<'write_success' | 'run_mismatch'> {
     const now = new Date();
-    const existing = await knex('dispatcher_runs')
-    .where({ dispatcher_run_id })
-    .first();
 
-    if (existing) {
-        if (existing.remediations_run_id !== remediations_run_id) {
-            return 'run_mismatch';
-        }
-
-        await knex('dispatcher_runs')
-        .where({ dispatcher_run_id })
-        .update({
-            status,
-            updated_at: now
-        });
-
-        return 'written';
-    }
-
-    await knex('dispatcher_runs')
+    const rows = await knex('dispatcher_runs')
     .insert({
         dispatcher_run_id,
         status,
         remediations_run_id,
         created_at: now,
         updated_at: now
-    });
+    })
+    .onConflict('dispatcher_run_id')
+    .merge({
+        status,
+        updated_at: now
+    })
+    .whereRaw('dispatcher_runs.remediations_run_id = EXCLUDED.remediations_run_id')
+    .returning('dispatcher_run_id');
 
-    return 'written';
+    if (!rows.length) {
+        return 'run_mismatch';
+    }
+
+    return 'write_success';
 }
 
 /**
