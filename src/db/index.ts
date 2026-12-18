@@ -160,8 +160,8 @@ export async function findPlaybookRunTenantOrgId(
  * If no record with the given dispatcher_run_id exists, a new one is inserted with the
  * provided status and remediations_run_id
  *
- * If a record already exists, only the status and updated_at fields are updated
- * The remediations_run_id and created_at fields are left unchanged for existing records
+ * If a record already exists for the same remediations_run_id, only status and updated_at
+ * are updated. If it exists for a different remediations_run_id, the write is rejected.
  *
  * This handles both 'create' and 'update' events from playbook-dispatcher Kafka messages
  */
@@ -170,8 +170,26 @@ export async function createOrUpdateDispatcherRun(
     dispatcher_run_id: string,
     status: string,
     remediations_run_id: string
-) {
+): Promise<'written' | 'run_mismatch'> {
     const now = new Date();
+    const existing = await knex('dispatcher_runs')
+    .where({ dispatcher_run_id })
+    .first();
+
+    if (existing) {
+        if (existing.remediations_run_id !== remediations_run_id) {
+            return 'run_mismatch';
+        }
+
+        await knex('dispatcher_runs')
+        .where({ dispatcher_run_id })
+        .update({
+            status,
+            updated_at: now
+        });
+
+        return 'written';
+    }
 
     await knex('dispatcher_runs')
     .insert({
@@ -180,12 +198,9 @@ export async function createOrUpdateDispatcherRun(
         remediations_run_id,
         created_at: now,
         updated_at: now
-    })
-    .onConflict('dispatcher_run_id')
-    .merge({
-        status,
-        updated_at: now
     });
+
+    return 'written';
 }
 
 /**

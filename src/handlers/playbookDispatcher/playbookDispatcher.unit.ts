@@ -14,7 +14,7 @@ describe('playbookDispatcher handler unit tests', function () {
     beforeEach(() => {
         sandbox = getSandbox();
         dispatcherRunErrorParse = sandbox.spy(probes, 'dispatcherRunErrorParse');
-        createOrUpdateDispatcherRun = sandbox.stub(db, 'createOrUpdateDispatcherRun').resolves();
+        createOrUpdateDispatcherRun = sandbox.stub(db, 'createOrUpdateDispatcherRun').resolves('written');
         findPlaybookRunTenantOrgId = sandbox.stub(db, 'findPlaybookRunTenantOrgId').resolves('5318290');
     });
 
@@ -208,6 +208,120 @@ describe('playbookDispatcher handler unit tests', function () {
         findPlaybookRunTenantOrgId.calledOnce.should.be.true();
         unauthorized.called.should.be.false();
         createOrUpdateDispatcherRun.calledOnce.should.be.true();
+    });
+
+    test('rejects blank org_id instead of skipping tenant check', async () => {
+        const runId = uuidv4();
+        const status = 'success';
+        const unauthorized = sandbox.spy(probes, 'dispatcherRunUnauthorized');
+
+        const message = {
+            topic: 'platform.playbook-dispatcher.runs',
+            value: JSON.stringify({
+                event_type: 'update',
+                payload: {
+                    id: runId,
+                    org_id: '   ',
+                    service: 'remediations',
+                    labels: {
+                        'playbook-run': '88d0ba73-0015-4e7d-a6d6-4b530cbfb5bc'
+                    },
+                    status
+                }
+            }),
+            headers: {
+                event_type: 'update',
+                service: 'remediations',
+                status,
+                org_id: '   '
+            }
+        };
+
+        await handler(message);
+
+        findPlaybookRunTenantOrgId.called.should.be.false();
+        createOrUpdateDispatcherRun.called.should.be.false();
+        unauthorized.calledOnce.should.be.true();
+        unauthorized.calledWithExactly(
+            runId,
+            '88d0ba73-0015-4e7d-a6d6-4b530cbfb5bc',
+            '   ',
+            status,
+            'invalid_org_id'
+        ).should.be.true();
+    });
+
+    test('accepts numeric org_id values from JSON', async () => {
+        const runId = uuidv4();
+        const status = 'success';
+        const unauthorized = sandbox.spy(probes, 'dispatcherRunUnauthorized');
+
+        const message = {
+            topic: 'platform.playbook-dispatcher.runs',
+            value: JSON.stringify({
+                event_type: 'update',
+                payload: {
+                    id: runId,
+                    org_id: 5318290,
+                    service: 'remediations',
+                    labels: {
+                        'playbook-run': '88d0ba73-0015-4e7d-a6d6-4b530cbfb5bc'
+                    },
+                    status
+                }
+            }),
+            headers: {
+                event_type: 'update',
+                service: 'remediations',
+                status,
+                org_id: '5318290'
+            }
+        };
+
+        await handler(message);
+
+        unauthorized.called.should.be.false();
+        createOrUpdateDispatcherRun.calledOnce.should.be.true();
+    });
+
+    test('rejects write when dispatcher id is already tied to another remediations run', async () => {
+        const runId = uuidv4();
+        const status = 'success';
+        const unauthorized = sandbox.spy(probes, 'dispatcherRunUnauthorized');
+        createOrUpdateDispatcherRun.resolves('run_mismatch');
+
+        const message = {
+            topic: 'platform.playbook-dispatcher.runs',
+            value: JSON.stringify({
+                event_type: 'update',
+                payload: {
+                    id: runId,
+                    org_id: '5318290',
+                    service: 'remediations',
+                    labels: {
+                        'playbook-run': '88d0ba73-0015-4e7d-a6d6-4b530cbfb5bc'
+                    },
+                    status
+                }
+            }),
+            headers: {
+                event_type: 'update',
+                service: 'remediations',
+                status,
+                org_id: '5318290'
+            }
+        };
+
+        await handler(message);
+
+        unauthorized.calledOnce.should.be.true();
+        unauthorized.calledWithExactly(
+            runId,
+            '88d0ba73-0015-4e7d-a6d6-4b530cbfb5bc',
+            '5318290',
+            status,
+            'run_mismatch'
+        ).should.be.true();
     });
 
     test('ignores message when event_type is missing or not update/create', async () => {

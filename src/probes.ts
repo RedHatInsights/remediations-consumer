@@ -211,7 +211,7 @@ export function dispatcherRunUnauthorized(
     remediations_run_id: string,
     org_id: string,
     status: string,
-    reason: 'missing_run' | 'org_mismatch'
+    reason: 'missing_run' | 'org_mismatch' | 'invalid_org_id' | 'run_mismatch'
 ) {
     log.warn(
         { run_id, remediations_run_id, org_id, status, reason },

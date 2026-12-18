@@ -254,6 +254,41 @@ describe('playbookDispatcher handler integration tests', function () {
         should(result).be.undefined();
     });
 
+    test('rejects update when dispatcher id belongs to a different remediations run', async () => {
+        await setupUpdateTest();
+
+        const otherRemediationRunId = uuidv4();
+        const otherRemediationId = uuidv4();
+
+        await db.get()('remediations').insert({
+            id: otherRemediationId,
+            tenant_org_id: TENANT_ORG_ID
+        });
+        await db.get()('playbook_runs').insert({
+            id: otherRemediationRunId,
+            status: 'running',
+            remediation_id: otherRemediationId,
+            created_by: 'tester',
+            created_at: new Date(),
+            updated_at: new Date()
+        });
+
+        const message = buildMessage('success', 'update', playbookRunId, otherRemediationRunId);
+        const unauthorized = getSandbox().spy(probes, 'dispatcherRunUnauthorized');
+
+        await playbookDispatcher(message);
+
+        unauthorized.calledOnce.should.be.true();
+        unauthorized.args[0][4].should.equal('run_mismatch');
+
+        const result = await db.get()('dispatcher_runs')
+            .where({ dispatcher_run_id: playbookRunId })
+            .first();
+
+        result.status.should.equal('running');
+        result.remediations_run_id.should.equal(remediationRunId);
+    });
+
     test('handles DB errors by calling update error probe', async () => {
         await setupUpdateTest();
 
