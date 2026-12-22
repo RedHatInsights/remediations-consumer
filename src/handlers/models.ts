@@ -23,10 +23,17 @@ export enum RemediationIssueSystems {
     resolved = 'resolved'
 }
 
+export enum Remediations {
+    TABLE = 'remediations',
+    id = 'id',
+    tenant_org_id = 'tenant_org_id'
+}
+
 export enum PlaybookRun {
     TABLE = 'playbook_runs',
     id = 'id',
     status = 'status',
+    remediation_id = 'remediation_id',
     updated_at = 'updated_at'
 }
 
